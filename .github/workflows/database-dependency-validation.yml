@@ -101,12 +101,12 @@ jobs:
           EMAIL="ci-$GITHUB_RUN_ID@example.test"
           SIGNUP_STATUS=$(curl -sS -o /tmp/signup.json -w '%{http_code}' \
             -H 'Content-Type: application/json' \
-            -d "{\"name\":\"CI Test\",\"email\":\"$EMAIL\",\"password\":\"test-password-123\",\"confirmPassword\":\"test-password-123\"}" \
+            -d "{\\"name\\":\\"CI Test\\",\\"email\\":\\"$EMAIL\\",\\"password\\":\\"test-password-123\\",\\"confirmPassword\\":\\"test-password-123\\"}" \
             http://localhost:4000/signup)
           test "$SIGNUP_STATUS" = "204"
 
           SIGNIN=$(curl -fsS -H 'Content-Type: application/json' \
-            -d "{\"email\":\"$EMAIL\",\"password\":\"test-password-123\"}" \
+            -d "{\\"email\\":\\"$EMAIL\\",\\"password\\":\\"test-password-123\\"}" \
             http://localhost:4000/signin)
           TOKEN=$(echo "$SIGNIN" | jq -r '.token')
           test -n "$TOKEN"
@@ -117,10 +117,9 @@ jobs:
           jq -e 'has("users") and has("categories") and has("articles")' /tmp/stats.json
 
           curl -fsS -H 'Content-Type: application/json' \
-            -d "{\"token\":\"$TOKEN\"}" http://localhost:4000/validateToken | grep -q true
+            -d "{\\"token\\":\\"$TOKEN\\"}" http://localhost:4000/validateToken | grep -q true
       - name: Security audit
         if: always()
-        continue-on-error: true
         run: npm audit --json > /tmp/backend-npm-audit.json
       - name: Upload audit report
         if: always()
