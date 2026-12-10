@@ -99,15 +99,19 @@ jobs:
           fi
 
           EMAIL="ci-$GITHUB_RUN_ID@example.test"
+          cat > /tmp/signup-payload.json <<EOF
+          {"name":"CI Test","email":"$EMAIL","password":"test-password-123","confirmPassword":"test-password-123"}
+          EOF
           SIGNUP_STATUS=$(curl -sS -o /tmp/signup.json -w '%{http_code}' \
             -H 'Content-Type: application/json' \
-            -d "{\\"name\\":\\"CI Test\\",\\"email\\":\\"$EMAIL\\",\\"password\\":\\"test-password-123\\",\\"confirmPassword\\":\\"test-password-123\\"}" \
-            http://localhost:4000/signup)
+            -d @/tmp/signup-payload.json http://localhost:4000/signup)
           test "$SIGNUP_STATUS" = "204"
 
+          cat > /tmp/signin-payload.json <<EOF
+          {"email":"$EMAIL","password":"test-password-123"}
+          EOF
           SIGNIN=$(curl -fsS -H 'Content-Type: application/json' \
-            -d "{\\"email\\":\\"$EMAIL\\",\\"password\\":\\"test-password-123\\"}" \
-            http://localhost:4000/signin)
+            -d @/tmp/signin-payload.json http://localhost:4000/signin)
           TOKEN=$(echo "$SIGNIN" | jq -r '.token')
           test -n "$TOKEN"
           test "$TOKEN" != "null"
@@ -116,8 +120,9 @@ jobs:
             http://localhost:4000/stats > /tmp/stats.json
           jq -e 'has("users") and has("categories") and has("articles")' /tmp/stats.json
 
+          printf '{"token":"%s"}' "$TOKEN" > /tmp/token-payload.json
           curl -fsS -H 'Content-Type: application/json' \
-            -d "{\\"token\\":\\"$TOKEN\\"}" http://localhost:4000/validateToken | grep -q true
+            -d @/tmp/token-payload.json http://localhost:4000/validateToken | grep -q true
       - name: Security audit
         if: always()
         run: npm audit --json > /tmp/backend-npm-audit.json
