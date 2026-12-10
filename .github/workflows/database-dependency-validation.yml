@@ -1,0 +1,44 @@
+name: Database dependency upgrade validation
+
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "config/mongodb.js"
+      - "api/**"
+      - "config/**"
+      - "migrations/**"
+      - "schedule/**"
+      - ".github/workflows/database-dependency-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Generate npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Clean install
+        run: npm ci --ignore-scripts
+      - name: Syntax validation
+        run: npm run check
+      - name: Security audit
+        id: audit
+        continue-on-error: true
+        run: npm audit --json > /tmp/backend-npm-audit.json
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-database-upgrade-audit
+          path: /tmp/backend-npm-audit.json
+          if-no-files-found: ignore
