@@ -19,6 +19,29 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: knowledge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d knowledge"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,10 +52,62 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts
       - name: Clean install
         run: npm ci --ignore-scripts
+      - name: Configure integration-test environment
+        run: |
+          cat > .env.js <<'EOF'
+          module.exports = {
+            db: 'postgres://postgres:postgres@localhost:5432/knowledge',
+            authSecret: 'ci-only-test-secret'
+          }
+          EOF
+          cp .env.js .env
+          echo "MONGODB_URI=mongodb://localhost:27017/knowledge_stats" >> "$GITHUB_ENV"
       - name: Syntax validation
         run: npm run check
+      - name: Database and API smoke test
+        env:
+          MONGODB_URI: mongodb://localhost:27017/knowledge_stats
+        run: |
+          node index.js > /tmp/backend.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+
+          READY=0
+          for attempt in $(seq 1 40); do
+            STATUS=$(curl -sS -o /tmp/signin-ready.json -w '%{http_code}' \
+              -H 'Content-Type: application/json' \
+              -d '{"email":"","password":""}' http://localhost:4000/signin || true)
+            if [ "$STATUS" = "400" ]; then READY=1; break; fi
+            sleep 2
+          done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/backend.log
+            echo "API did not become ready or PostgreSQL migrations failed"
+            exit 1
+          fi
+
+          EMAIL="ci-$GITHUB_RUN_ID@example.test"
+          SIGNUP_STATUS=$(curl -sS -o /tmp/signup.json -w '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -d "{\"name\":\"CI Test\",\"email\":\"$EMAIL\",\"password\":\"test-password-123\",\"confirmPassword\":\"test-password-123\"}" \
+            http://localhost:4000/signup)
+          test "$SIGNUP_STATUS" = "204"
+
+          SIGNIN=$(curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$EMAIL\",\"password\":\"test-password-123\"}" \
+            http://localhost:4000/signin)
+          TOKEN=$(echo "$SIGNIN" | jq -r '.token')
+          test -n "$TOKEN"
+          test "$TOKEN" != "null"
+
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
+            http://localhost:4000/stats > /tmp/stats.json
+          jq -e 'has("users") and has("categories") and has("articles")' /tmp/stats.json
+
+          curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"token\":\"$TOKEN\"}" http://localhost:4000/validateToken | grep -q true
       - name: Security audit
-        id: audit
+        if: always()
         continue-on-error: true
         run: npm audit --json > /tmp/backend-npm-audit.json
       - name: Upload audit report
