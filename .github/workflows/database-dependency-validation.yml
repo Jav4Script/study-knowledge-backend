@@ -60,6 +60,37 @@ jobs:
           EOF
           cp .env.js .env
           echo "MONGODB_URI=mongodb://localhost:27017/knowledge_stats" >> "$GITHUB_ENV"
+      - name: MongoDB persistence smoke test
+        env:
+          MONGODB_URI: mongodb://localhost:27017/knowledge_stats
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const mongoose = require('mongoose')
+
+          async function main() {
+            await mongoose.connect(process.env.MONGODB_URI)
+            const Smoke = mongoose.model('CiDependencySmoke', new mongoose.Schema({
+              marker: { type: String, required: true },
+              createdAt: { type: Date, default: Date.now }
+            }))
+            const marker = `ci-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`
+            try {
+              const created = await Smoke.create({ marker })
+              const found = await Smoke.findById(created._id).lean()
+              assert.equal(found.marker, marker)
+              await Smoke.deleteOne({ _id: created._id })
+              console.log('MongoDB write/read/delete persistence check passed')
+            } finally {
+              await mongoose.disconnect()
+            }
+          }
+
+          main().catch(error => {
+            console.error(error)
+            process.exitCode = 1
+          })
+          NODE
       - name: Syntax validation
         run: npm run check
       - name: Database and API smoke test
