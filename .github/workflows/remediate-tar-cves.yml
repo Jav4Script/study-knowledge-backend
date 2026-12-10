@@ -30,19 +30,20 @@ jobs:
       - name: Run security audit
         id: audit
         continue-on-error: true
-        run: npm audit --json > npm-audit.json
+        run: npm audit --json > /tmp/npm-audit.json
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: npm-audit-study-knowledge-backend
-          path: npm-audit.json
+          path: /tmp/npm-audit.json
           if-no-files-found: warn
       - name: Create remediation pull request
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: security/remediate-tar-cves-generated
+          base: master
           delete-branch: false
           title: "security: upgrade PM2 and regenerate dependency lockfile"
           body: |
